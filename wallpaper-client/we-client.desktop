@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Wallpaper Engine
+GenericName=Live Wallpaper Manager
+Comment=Browse, apply and download live wallpapers (linux-wallpaperengine + steamcmd)
+Exec=we-client
+Icon=we-client
+Terminal=false
+Categories=Utility;Qt;KDE;Graphics;
+Keywords=wallpaper;wallpaperengine;live;background;
+StartupNotify=true
+StartupWMClass=we-client

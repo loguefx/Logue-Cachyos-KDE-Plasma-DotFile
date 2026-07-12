@@ -1,0 +1,37 @@
+# Maintainer: Logan
+# Optional system-wide packaging. For a personal setup, install-local.sh (a
+# per-user install using the system PySide6) is simpler and is what
+# cachyos-setup.sh calls by default.
+pkgname=we-client
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Native Catppuccin Mocha Wallpaper Engine client for CachyOS / KDE Plasma (Wayland)"
+arch=('any')
+url="https://github.com/Almamu/linux-wallpaperengine"
+license=('GPL-3.0-or-later')
+depends=('python' 'pyside6' 'qt6-svg' 'linux-wallpaperengine-git')
+optdepends=('steamcmd: download wallpapers from the Steam Workshop'
+            'kscreen: per-monitor output detection on KDE Plasma'
+            'wlr-randr: per-monitor output detection fallback')
+source=()
+
+package() {
+  cd "$startdir"
+  # Python package.
+  local site="$pkgdir/usr/lib/we-client"
+  install -d "$site"
+  cp -r we_client "$site/we_client"
+
+  # Launcher.
+  install -d "$pkgdir/usr/bin"
+  cat > "$pkgdir/usr/bin/we-client" <<EOF
+#!/usr/bin/env bash
+export PYTHONPATH="/usr/lib/we-client\${PYTHONPATH:+:\$PYTHONPATH}"
+exec python3 -m we_client "\$@"
+EOF
+  chmod 755 "$pkgdir/usr/bin/we-client"
+
+  # Desktop entry + icon.
+  install -Dm644 we-client.desktop "$pkgdir/usr/share/applications/we-client.desktop"
+  install -Dm644 we-client.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/we-client.svg"
+}

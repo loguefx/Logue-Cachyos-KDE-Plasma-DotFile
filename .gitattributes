@@ -1,0 +1,12 @@
+# This project is Linux-targeted. Force LF so shebangs/scripts work when cloned
+# on CachyOS regardless of the OS the commit was made on.
+* text=auto eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.desktop text eol=lf
+*.svg text eol=lf
+*.toml text eol=lf
+PKGBUILD text eol=lf
+*.png binary
+*.jpg binary
+*.gif binary

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<!--
+=====================================================================
+ BUILD BRIEF — Wallpaper Engine client for CachyOS  (design target)
+=====================================================================
+ This file is a VISUAL + INTERACTION SPEC, not the final app. Build a
+ real client that looks and behaves like this.
+
+ >>> The real, native desktop app now lives in ./wallpaper-client/
+ >>> (PySide6/Qt6). This HTML is a DESIGN REFERENCE ONLY — do not ship it.
+ >>> Install with ./wallpaper-client/install-local.sh (or via cachyos-setup.sh
+ >>> 'wallpaper' section). CDN check (2026-07): Inter (fonts.googleapis.com)
+ >>> and @tabler/icons-webfont@3.11.0 (jsdelivr) both resolve — no bumps needed.
+
+ What it is:
+   A Linux Wallpaper Engine client for CachyOS / KDE Plasma (Wayland),
+   themed Catppuccin Mocha (mauve accent). Replaces the flaky official
+   tool: browse and switch your wallpapers, and get new ones from the
+   Workshop WITHOUT opening real Wallpaper Engine.
+
+ Backend / integration:
+   - Rendering: Almamu/linux-wallpaperengine (apply wallpapers, pass
+     per-wallpaper properties).
+   - Workshop: browse/search/download via steamcmd (user must own
+     Wallpaper Engine on Steam). No need to launch real WE.
+   - Wallpaper files live under:
+       ~/.local/share/Steam/steamapps/workshop/content/431960/<id>
+
+ Must-have behaviors:
+   - Tabs: Wallpapers (browse + switch your library) · Workshop (get
+     new) · Settings.
+   - Per-monitor: pick which display to apply to (multi-monitor).
+   - RESOLUTION FIX: launch the backend in native-Wayland mode with
+     "Fill" scaling so wallpapers render at the monitor's true
+     resolution — NOT forced to 1080p.
+   - Remember the last wallpaper and re-apply on login (autostart).
+   - Properties (audio, fps limit, scaling) are passed to the backend.
+
+ Theme:
+   Match the Catppuccin Mocha CSS variables defined in :root below.
+
+ Suggested stack (your call): this mock is plain HTML/CSS/JS. For the
+ real app, a lightweight Tauri/Electron or PyQt/GTK shell that shells
+ out to linux-wallpaperengine + steamcmd. The VISUAL target is this file.
+=====================================================================
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Wallpaper engine — CachyOS (Catppuccin Mocha)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.11.0/dist/tabler-icons.min.css" rel="stylesheet" />
+<style>
+  :root{
+    --base:#1e1e2e; --mantle:#181825; --crust:#11111b;
+    --surface0:#313244; --surface1:#45475a; --surface2:#585b70;
+    --overlay1:#7f849c;
+    --text:#cdd6f4; --subtext1:#bac2de; --subtext0:#a6adc8;
+    --mauve:#cba6f7; --blue:#89b4fa; --green:#a6e3a1; --pink:#f5c2e7;
+    --teal:#94e2d5; --peach:#fab387; --red:#f38ba8; --yellow:#f9e2af;
+    --radius:8px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--crust);color:var(--text);
+    font-family:"Inter",system-ui,sans-serif;display:flex;align-items:center;
+    justify-content:center;padding:24px}
+  .app{width:100%;max-width:720px;background:var(--base);border:0.5px solid var(--surface0);
+    border-radius:14px;overflow:hidden}
+  .bar{background:var(--mantle);display:flex;align-items:center;gap:8px;padding:11px 15px}
+  .bar .title{font-size:13px;font-weight:500}
+  .bar .sub{font-size:12px;color:var(--overlay1)}
+  .dots{margin-left:auto;display:flex;gap:7px}
+  .dot{width:11px;height:11px;border-radius:50%}
+  .tabs{display:flex;gap:2px;padding:0 11px;background:var(--mantle);
+    border-bottom:0.5px solid var(--surface0)}
+  .tab{font-size:13px;padding:11px 13px;color:var(--subtext0);border:none;background:none;
+    border-bottom:2px solid transparent;cursor:pointer;font-family:inherit;display:flex;
+    align-items:center;gap:6px}
+  .tab i{font-size:15px}
+  .tab.on{color:var(--mauve);border-bottom-color:var(--mauve)}
+  .view{display:none}
+  .view.on{display:flex}
+  .main{flex:1;padding:13px;min-width:0}
+  .search{display:flex;align-items:center;gap:8px;background:var(--surface0);
+    border-radius:var(--radius);padding:9px 11px;margin-bottom:13px;color:var(--overlay1);font-size:12px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:11px}
+  .card{border-radius:var(--radius);overflow:hidden;border:2px solid transparent;
+    background:var(--surface0);cursor:pointer;transition:transform .08s ease}
+  .card:hover{transform:translateY(-2px)}
+  .card.sel{border-color:var(--mauve)}
+  .card .thumb{height:72px;position:relative}
+  .card .badge{position:absolute;top:6px;left:6px;font-size:10px;padding:2px 7px;
+    border-radius:999px;background:var(--base);color:var(--mauve);display:none;align-items:center;gap:3px}
+  .card.sel .badge{display:inline-flex}
+  .card .name{font-size:12px;padding:6px 8px;color:var(--text);white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .panel{width:210px;border-left:0.5px solid var(--surface0);padding:13px;flex-shrink:0}
+  .preview{height:98px;border-radius:var(--radius);margin-bottom:10px}
+  .pv-name{font-size:13px;font-weight:500}
+  .pv-meta{font-size:11px;color:var(--overlay1);margin:2px 0 13px}
+  .select{display:flex;align-items:center;gap:6px;background:var(--surface0);
+    border-radius:var(--radius);padding:9px 11px;margin-bottom:13px;font-size:12px}
+  .select i:first-child{color:var(--subtext0)}
+  .select i:last-child{margin-left:auto;color:var(--overlay1)}
+  .prow{display:flex;justify-content:space-between;align-items:center;font-size:12px;
+    padding:8px 0;border-bottom:0.5px solid var(--surface0);color:var(--subtext1)}
+  .prow:last-of-type{border-bottom:none}
+  .pill{font-size:11px;padding:2px 9px;border-radius:999px;background:var(--surface1);color:var(--text)}
+  .pill.on{background:var(--mauve);color:var(--base)}
+  .apply{width:100%;margin-top:14px;background:var(--mauve);color:var(--base);border:none;
+    border-radius:var(--radius);padding:11px;font-size:13px;font-weight:500;
+    font-family:inherit;cursor:pointer}
+  .foot{background:var(--mantle);border-top:0.5px solid var(--surface0);padding:7px 15px;
+    font-size:11px;color:var(--overlay1);display:flex;justify-content:space-between}
+  .stub{padding:34px 20px;text-align:center;color:var(--subtext0);width:100%}
+  .stub i{font-size:30px;color:var(--overlay1);display:block;margin-bottom:10px}
+  .stub .h{font-size:14px;color:var(--text);font-weight:500;margin-bottom:4px}
+  .stub .p{font-size:12px}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<main class="app">
+  <h1 class="sr-only">Wallpaper engine client for CachyOS, Catppuccin Mocha theme</h1>
+
+  <div class="bar">
+    <i class="ti ti-photo" style="color:var(--mauve);font-size:18px" aria-hidden="true"></i>
+    <span class="title">Wallpaper engine</span>
+    <span class="sub">— CachyOS</span>
+    <div class="dots" aria-hidden="true">
+      <span class="dot" style="background:var(--yellow)"></span>
+      <span class="dot" style="background:var(--green)"></span>
+      <span class="dot" style="background:var(--red)"></span>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab on" data-view="wp"><i class="ti ti-layout-grid" aria-hidden="true"></i>Wallpapers</button>
+    <button class="tab" data-view="ws"><i class="ti ti-world-download" aria-hidden="true"></i>Workshop</button>
+    <button class="tab" data-view="st"><i class="ti ti-settings" aria-hidden="true"></i>Settings</button>
+  </div>
+
+  <div class="view on" id="wp">
+    <div class="main">
+      <div class="search"><i class="ti ti-search" aria-hidden="true"></i>Search your wallpapers</div>
+      <div class="grid" id="grid"></div>
+    </div>
+    <div class="panel">
+      <div class="preview" id="pvThumb" style="background:var(--blue)"></div>
+      <div class="pv-name" id="pvName">Nebula drift</div>
+      <div class="pv-meta" id="pvMeta">Scene · 2560×1440</div>
+      <div class="select">
+        <i class="ti ti-device-desktop" aria-hidden="true"></i>
+        <span>DP-1 · 2560×1440</span>
+        <i class="ti ti-chevron-down" aria-hidden="true"></i>
+      </div>
+      <div class="prow"><span>Audio</span><span class="pill on">on</span></div>
+      <div class="prow"><span>FPS limit</span><span class="pill">60</span></div>
+      <div class="prow"><span>Scaling</span><span class="pill">Fill</span></div>
+      <button class="apply">Apply wallpaper</button>
+    </div>
+  </div>
+
+  <div class="view" id="ws">
+    <div class="stub">
+      <i class="ti ti-world-download" aria-hidden="true"></i>
+      <div class="h">Browse the Workshop</div>
+      <div class="p">Search and download new wallpapers via steamcmd — no need to open Wallpaper Engine.</div>
+    </div>
+  </div>
+
+  <div class="view" id="st">
+    <div class="stub">
+      <i class="ti ti-settings" aria-hidden="true"></i>
+      <div class="h">Settings</div>
+      <div class="p">Native Wayland mode, default scaling, autostart last wallpaper, backend path.</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span id="count">6 wallpapers · 1 active</span>
+    <span>Wayland · native res</span>
+  </div>
+</main>
+
+<script>
+  const wallpapers = [
+    { name:"Nebula drift",   color:"var(--blue)",  type:"Scene", res:"2560×1440" },
+    { name:"Lofi room",      color:"var(--pink)",  type:"Video", res:"1920×1080" },
+    { name:"Aurora",         color:"var(--green)", type:"Scene", res:"3840×2160" },
+    { name:"Neon alley",     color:"var(--mauve)", type:"Scene", res:"2560×1440" },
+    { name:"Still mountains",color:"var(--teal)",  type:"Video", res:"2560×1440" },
+    { name:"Sunset peach",   color:"var(--peach)", type:"Scene", res:"3840×2160" },
+  ];
+
+  const grid = document.getElementById("grid");
+  wallpapers.forEach((w, i) => {
+    const card = document.createElement("button");
+    card.className = "card" + (i === 0 ? " sel" : "");
+    card.type = "button";
+    card.innerHTML =
+      '<div class="thumb" style="background:'+w.color+'">' +
+        '<span class="badge"><i class="ti ti-player-play" aria-hidden="true"></i>live</span>' +
+      '</div>' +
+      '<div class="name">'+w.name+'</div>';
+    card.addEventListener("click", () => select(i));
+    grid.appendChild(card);
+  });
+
+  function select(i){
+    document.querySelectorAll(".card").forEach((c,n) => c.classList.toggle("sel", n===i));
+    const w = wallpapers[i];
+    document.getElementById("pvThumb").style.background = w.color;
+    document.getElementById("pvName").textContent = w.name;
+    document.getElementById("pvMeta").textContent = w.type + " · " + w.res;
+  }
+
+  document.querySelectorAll(".tab").forEach(tab => {
+    tab.addEventListener("click", () => {
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("on"));
+      document.querySelectorAll(".view").forEach(v => v.classList.remove("on"));
+      tab.classList.add("on");
+      document.getElementById(tab.dataset.view).classList.add("on");
+    });
+  });
+</script>
+</body>
+</html>

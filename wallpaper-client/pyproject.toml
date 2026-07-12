@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "we-client"
+version = "0.1.0"
+description = "Native Catppuccin Mocha Wallpaper Engine client for CachyOS / KDE Plasma (Wayland)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0-or-later" }
+dependencies = [
+    "PySide6>=6.6",
+]
+
+[project.scripts]
+we-client = "we_client.app:main"
+
+[tool.setuptools]
+packages = ["we_client"]
