@@ -9,7 +9,7 @@
 #   ./cachyos-setup.sh --dry-run all   # print what WOULD run, change nothing
 #   ./cachyos-setup.sh --list          # list available sections
 #
-# Sections: update  native  aur  flatpak  services  gaming  kde  wallpaper  dotfiles
+# Sections: update  native  aur  flatpak  services  gaming  kde  wallpaper  dotfiles  maintain
 #
 # Design rules:
 #   - Never run the whole script as root (it uses sudo only where needed).
@@ -75,8 +75,16 @@ SERVICES=(
   # docker
 )
 
-# Shader-cache size cap for AMD/Mesa (fixes "recompiles every launch").
-MESA_SHADER_CACHE_MAX_SIZE="20G"
+# --- Gaming / AMD shader cache ---
+# Mesa/RADV keeps a persistent on-disk shader cache. Its default cap (1G) is far
+# too small for a big Steam library, so shaders get evicted and recompiled on
+# every launch (the "Processing Vulkan shaders" stutter). A large cap keeps them
+# cached between launches. This is DISK space — set it to whatever you can spare.
+MESA_SHADER_CACHE_MAX_SIZE="50G"
+
+# --- Maintenance section (cleanup) ---
+MAINT_PACCACHE_KEEP=2            # keep this many old versions of each package
+MAINT_JOURNAL_MAX_SIZE="500M"    # cap systemd journal disk usage
 
 # Catppuccin flavor + accent used across the whole theme (kde section).
 CATPPUCCIN_FLAVOR="mocha"     # latte | frappe | macchiato | mocha
@@ -102,6 +110,18 @@ die()  { printf '%s  ✗%s %s\n' "$c_red"   "$c_reset" "$*" >&2; exit 1; }
 
 run() {  # run a command, or just print it in dry-run mode
   if [[ $DRY_RUN -eq 1 ]]; then printf '   [dry-run] %s\n' "$*"; else "$@"; fi
+}
+
+# Set KEY=VALUE in /etc/environment idempotently (replace the line if the key is
+# already present, otherwise append). /etc/environment is parsed by PAM — it is
+# NOT a shell, so values must be literal (no $HOME / command substitution).
+set_environment_var() {
+  local key="$1" val="$2"
+  if grep -q "^${key}=" /etc/environment 2>/dev/null; then
+    run sudo sed -i "s|^${key}=.*|${key}=${val}|" /etc/environment
+  else
+    run bash -c "echo '${key}=${val}' | sudo tee -a /etc/environment >/dev/null"
+  fi
 }
 
 confirm() {  # confirm "message"  -> returns 0 if yes
@@ -169,16 +189,59 @@ section_services() {
 
 section_gaming() {
   log "Applying gaming tweaks"
-  # Persist a large Mesa shader cache so it stops recompiling every launch.
-  if grep -q '^MESA_SHADER_CACHE_MAX_SIZE=' /etc/environment 2>/dev/null; then
-    ok "Shader cache size already set in /etc/environment"
-  else
-    log "Setting MESA_SHADER_CACHE_MAX_SIZE=$MESA_SHADER_CACHE_MAX_SIZE"
-    run bash -c "echo 'MESA_SHADER_CACHE_MAX_SIZE=$MESA_SHADER_CACHE_MAX_SIZE' \
-      | sudo tee -a /etc/environment >/dev/null"
-  fi
+  # Persist a large Mesa/RADV shader cache so shaders stop recompiling every
+  # launch. Updates the value in place if you change it later. Takes effect on
+  # next login (PAM reads /etc/environment at session start).
+  log "Setting MESA_SHADER_CACHE_MAX_SIZE=$MESA_SHADER_CACHE_MAX_SIZE (was 1G by default)"
+  set_environment_var MESA_SHADER_CACHE_MAX_SIZE "$MESA_SHADER_CACHE_MAX_SIZE"
+  ok "Shader cache cap set — log out/in for it to apply. The 'maintain' section"
+  ok "  is configured to NOT delete the Mesa/Steam shader caches."
+
+  # Steam also does its own shader pre-caching (downloaded pipeline caches under
+  # ~/.local/share/Steam/steamapps/shadercache). Keep it enabled for smoothness:
+  ok "Steam tip: Settings ▸ Downloads ▸ enable 'Shader Pre-Caching' and 'Allow"
+  ok "  background processing of Vulkan shaders' so precompiles happen up front."
+
   # gamemode is installed via PACMAN_PKGS; nothing to enable, it's on-demand.
   ok "Add 'gamemoderun %command%' to a game's Steam launch options to use gamemode."
+}
+
+section_maintain() {
+  log "System maintenance / cleanup"
+
+  # 1. Package cache: trim now and enable the weekly paccache timer so the cache
+  #    can't grow without bound. (paccache ships with pacman-contrib.)
+  command -v paccache >/dev/null || run sudo pacman -S --needed --noconfirm pacman-contrib
+  log "Trimming package cache (keep $MAINT_PACCACHE_KEEP versions; drop uninstalled)"
+  run sudo paccache -rk"$MAINT_PACCACHE_KEEP"   # keep N newest of installed pkgs
+  run sudo paccache -ruk0                        # remove ALL cached uninstalled pkgs
+  run sudo systemctl enable --now paccache.timer # weekly automatic trim
+
+  # 2. Orphans: packages pulled in as deps that nothing needs anymore.
+  local orphans
+  orphans="$(pacman -Qtdq 2>/dev/null || true)"
+  if [[ -n "$orphans" ]]; then
+    log "Removing orphan packages:"; printf '     %s\n' $orphans
+    run sudo pacman -Rns --noconfirm $orphans
+  else
+    ok "No orphan packages"
+  fi
+
+  # 3. Systemd journal: cap on-disk size (persistent drop-in) + vacuum now.
+  log "Capping journal size at $MAINT_JOURNAL_MAX_SIZE"
+  run sudo mkdir -p /etc/systemd/journald.conf.d
+  run bash -c "printf '[Journal]\nSystemMaxUse=%s\n' '$MAINT_JOURNAL_MAX_SIZE' \
+    | sudo tee /etc/systemd/journald.conf.d/00-maxuse.conf >/dev/null"
+  run sudo journalctl --vacuum-size="$MAINT_JOURNAL_MAX_SIZE"
+
+  # 4. User caches: clear the thumbnail cache only. We deliberately do NOT touch
+  #    ~/.cache/mesa_shader_cache* or Steam's shadercache — wiping those would
+  #    bring back the "recompile shaders every launch" problem we just fixed.
+  if [[ -d "$HOME/.cache/thumbnails" ]]; then
+    log "Clearing thumbnail cache"
+    run bash -c "rm -rf \"$HOME/.cache/thumbnails\"/*"
+  fi
+  ok "Kept Mesa/Steam shader caches intact."
 }
 
 # Map a Catppuccin flavour/accent name to the numeric codes catppuccin/kde's
@@ -330,7 +393,7 @@ section_dotfiles() {
 # Runner
 # ---------------------------------------------------------------------
 
-ALL_SECTIONS=(update native aur flatpak services gaming kde wallpaper dotfiles)
+ALL_SECTIONS=(update native aur flatpak services gaming kde wallpaper dotfiles maintain)
 
 run_section() {
   local name="$1"; local fn="section_$name"

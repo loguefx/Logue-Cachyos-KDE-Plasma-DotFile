@@ -57,7 +57,7 @@ chmod +x cachyos-setup.sh
 ./cachyos-setup.sh --dry-run kde   # preview a single section
 ```
 
-**Sections:** `update  native  aur  flatpak  services  gaming  kde  wallpaper  dotfiles`
+**Sections:** `update  native  aur  flatpak  services  gaming  kde  wallpaper  dotfiles  maintain`
 
 ---
 
@@ -70,8 +70,11 @@ chmod +x cachyos-setup.sh
   `linux-wallpaperengine-git`, `steamcmd`, and the Catppuccin
   cursor/Kvantum/papirus-folders/GTK themes.
 - **flatpak / services** — optional; empty by default (edit the CONFIG block).
-- **gaming** — sets a large `MESA_SHADER_CACHE_MAX_SIZE` in `/etc/environment`
-  so shaders stop recompiling every launch; gamemode/mangohud are installed.
+- **gaming** — sets a large `MESA_SHADER_CACHE_MAX_SIZE` (default `50G`) in
+  `/etc/environment` so AMD/RADV shaders stay cached and stop recompiling every
+  launch (the "Processing Vulkan shaders" stutter). Updates the value in place if
+  you change it, and prints the Steam pre-caching settings to enable. Applies on
+  next login. gamemode/mangohud come from the package list.
 - **kde** — clones [`catppuccin/kde`](https://github.com/catppuccin/kde) and runs
   its `install.sh` (Mocha + Mauve) to register and apply the global theme
   `Catppuccin-Mocha-Mauve`, then applies the colour scheme, cursor, papirus
@@ -80,6 +83,10 @@ chmod +x cachyos-setup.sh
   and adds a `~/.config/autostart` entry that re-applies your last wallpaper on
   login (native Wayland, Fill scaling).
 - **dotfiles** — optional: clone your own dotfiles repo (set `DOTFILES_REPO`).
+- **maintain** — keeps the system tidy: trims the pacman cache (keeps a couple of
+  versions) and enables the weekly `paccache.timer`, removes orphan packages,
+  caps the systemd journal size, and clears the thumbnail cache. It deliberately
+  **preserves the Mesa/Steam shader caches** so gaming performance isn't reset.
 
 ---
 
@@ -89,7 +96,8 @@ Everything you'd normally change lives in the **CONFIG block** at the top of
 `cachyos-setup.sh`:
 
 - `PACMAN_PKGS`, `AUR_PKGS`, `FLATPAK_PKGS`, `SERVICES` — package/service lists.
-- `MESA_SHADER_CACHE_MAX_SIZE` — shader cache cap (default `20G`).
+- `MESA_SHADER_CACHE_MAX_SIZE` — AMD/Mesa shader cache cap (default `50G`).
+- `MAINT_PACCACHE_KEEP` / `MAINT_JOURNAL_MAX_SIZE` — cleanup tuning for `maintain`.
 - `CATPPUCCIN_FLAVOR` / `CATPPUCCIN_ACCENT` — theme flavour/accent
   (default `mocha` / `mauve`).
 - `DOTFILES_REPO` — optional dotfiles git repo.
